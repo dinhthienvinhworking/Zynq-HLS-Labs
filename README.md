@@ -1,122 +1,150 @@
-# Zynq HLS Labs - Matrix Multiplication Optimization
+# Designing with Vivado/Vitis High-Level Synthesis
 
-## Mô tả
-Bài thực hành thiết kế phần cứng sử dụng **Vitis HLS 2022.2** để tổng hợp và tối ưu hóa bộ nhân ma trận 5×5 từ code C++ sang mạch số RTL trên FPGA Zynq-7000.
+![Vitis HLS](https://img.shields.io/badge/Vitis_HLS-2022.2-blue)
+![C++](https://img.shields.io/badge/Language-C%2B%2B-green)
+![Target](https://img.shields.io/badge/Target-Zynq--7020-lightgrey)
+![Status](https://img.shields.io/badge/Status-Completed-success)
 
-Dự án bao gồm 3 bài tập:
-- **Exercise 3A** — Tạo project HLS, chạy C Simulation kiểm tra tính đúng đắn
-- **Exercise 3B** — Tối ưu hóa thiết kế qua 5 solutions (Pipeline, Array Reshape)
-- **Exercise 3C** — Phân tích Interface Synthesis (AXI4, ap_memory, ap_ctrl_hs)
+This repository contains a High-Level Synthesis lab that implements and optimizes a 5x5 matrix multiplication accelerator for a Zynq-7000 FPGA target.
 
----
+The project demonstrates how C++ code can be simulated, synthesized, optimized through HLS directives, and prepared for hardware implementation.
 
-## Chức năng
+## Project Goals
 
-Tổng hợp phần cứng thực hiện phép nhân 2 ma trận vuông 5×5:
+- Build a C++ matrix multiplication kernel for HLS.
+- Verify algorithm correctness with a C testbench.
+- Explore synthesis reports for latency, initiation interval, and resource usage.
+- Apply optimization directives such as `PIPELINE` and `ARRAY_RESHAPE`.
+- Study how Vitis HLS maps C function arguments to RTL interfaces.
 
-$$C = A \times B$$
+## Design Under Test
 
-Trong đó:
-- `inA[5][5]` — Ma trận đầu vào A, kiểu `ap_int<8>` (8-bit signed)
-- `inB[5][5]` — Ma trận đầu vào B, kiểu `ap_int<8>` (8-bit signed)
-- `prod[5][5]` — Ma trận kết quả C, kiểu `ap_int<16>` (16-bit signed)
+The top-level function computes:
 
----
-
-## Exercise 3B — Kết Quả Tối Ưu Hóa (5 Solutions)
-
-### A. Timing
-
-| Solution | Target (ns) | Estimated (ns) | Timing |
-|---|---|---|---|
-| Solution 1 | 10 | 6.967 | ✅ Đạt |
-| Solution 2 | 10 | 6.706 | ✅ Đạt |
-| Solution 3 | 5  | 3.430 | ✅ Đạt |
-| Solution 4 | 5  | 3.570 | ✅ Đạt |
-| Solution 5 | 5  | 3.372 | ✅ Đạt |
-
-### B. Latency & Interval
-
-| Solution | Latency (cycles) | Interval (cycles) | Thời gian (ns) | Cải thiện |
-|---|---|---|---|---|
-| Solution 1 (Baseline)            | 81  | 82  | 810 ns  | Baseline |
-| Solution 2 (PIPELINE Product)    | 131 | 132 | 1310 ns | ❌ Chậm hơn 1.6× |
-| Solution 3 (PIPELINE Col)        | 86  | 87  | 430 ns  | ✅ Nhanh hơn 1.9× |
-| Solution 4 (PIPELINE + RESHAPE)  | 63  | 64  | 315 ns  | ✅ Nhanh hơn 2.6× |
-| Solution 5 (PIPELINE Function)   | 27  | 13  | 135 ns  | ✅ Nhanh hơn **6×** |
-
-### C. Chi Tiết Loop
-
-| Solution | Directive | Loop chính | Iter. Latency | II đạt | II target | Trip Count | Pipeline |
-|---|---|---|---|---|---|---|---|
-| 1 | Không | Row_Col        | 8  | 3 | 1 | 25  | Yes |
-| 2 | PIPELINE Product | Row_Col_Product | 6  | **1** ✅ | 1 | **125** | Yes |
-| 3 | PIPELINE Col | Row_Col        | 13 | 3 | 1 | 25  | Yes |
-| 4 | PIPELINE Col + ARRAY_RESHAPE | Row_Col | 14 | 2 | 1 | 25  | Yes |
-| 5 | PIPELINE Function | N/A (unrolled) | — | — | — | —   | Yes |
-
-### Nhận Xét
-
-- **Solution 1**: Vitis HLS 2022.2 tự động pipeline vòng `Row_Col` ngay từ baseline → Latency 81 cycles (810 ns).
-- **Solution 2**: PIPELINE trên `Product` khiến HLS flatten 3 vòng thành `Row_Col_Product` (Trip Count=125). Đạt II=1 nhưng tổng latency tăng (1310 ns) do số iterations lớn hơn.
-- **Solution 3**: PIPELINE trên `Col` với clock 5 ns. Product unroll ×5 → cần 5 lần đọc BRAM đồng thời → Resource Limitation → II=3.
-- **Solution 4**: ARRAY_RESHAPE cho `inA` (dim=2), `inB` (dim=1), `prod` (dim=2) giải quyết Resource Limitation → II giảm từ 3 xuống 2. Còn Memory Dependency trên `prod` (toán tử `+=`).
-- **Solution 5**: PIPELINE cấp hàm → unroll toàn bộ (125 DSP song song) → Latency thấp nhất 27 cycles (135 ns), cải thiện 6× so với baseline. Interval=13.
-
----
-
-## Công cụ
-
-- **Vitis HLS 2022.2** — High-Level Synthesis
-- **Target Device:** `xc7z020-clg484-1` (Zynq-7020, PYNQ-Z2 / ZedBoard)
-- **Ngôn ngữ:** C++ (HLS), Tcl
-
----
-
-## Cấu Trúc Thư Mục
-
-```
-HLS_Labs/
-├── tut3A/
-│   ├── matrix_mult.h           # Header: định nghĩa kiểu dữ liệu, N=5
-│   ├── matrix_mult.cpp         # Hàm nhân ma trận (top function)
-│   ├── matrix_mult_test.cpp    # Testbench C++ (kiểm tra kết quả)
-│   └── run_hls.tcl             # Tcl script: tạo project + C Simulation
-│
-├── tut3B/
-│   ├── matrix_mult.h           # Giống tut3A
-│   ├── matrix_mult.cpp         # Giống tut3A
-│   └── matrix_mult_test.cpp    # Giống tut3A
-│   (Directives thêm qua GUI — 5 solutions)
-│
-├── tut3C/
-│   ├── matrix_mult.h           # Giống tut3A
-│   ├── matrix_mult.cpp         # Giống tut3A
-│   ├── matrix_mult_test.cpp    # Giống tut3A
-│   └── run_hls.tcl             # Tcl script: Interface Synthesis
-│
-└── .gitignore                  # Loại trừ file synthesis tự động
+```text
+C = A x B
 ```
 
----
+for two 5x5 matrices.
 
-## Cách Chạy
+```cpp
+void matrix_mult(
+    mat_a_t    inA[N][N],
+    mat_b_t    inB[N][N],
+    mat_prod_t prod[N][N]
+);
+```
 
-### Exercise 3A — Dùng Tcl Script
+Data types:
+
+| Signal | Type | Description |
+|---|---|---|
+| `inA[5][5]` | `ap_int<8>` | Input matrix A |
+| `inB[5][5]` | `ap_int<8>` | Input matrix B |
+| `prod[5][5]` | `ap_int<16>` | Output matrix C |
+
+## Lab Structure
+
+| Exercise | Focus | Main Files |
+|---|---|---|
+| 3A | Project creation and C simulation | `tut3A/` |
+| 3B | Optimization and solution comparison | `tut3B/` |
+| 3C | Interface synthesis exploration | `tut3C/` |
+
+## Repository Layout
+
+```text
+.
+|-- tut3A/
+|   |-- matrix_mult.h
+|   |-- matrix_mult.cpp
+|   |-- matrix_mult_test.cpp
+|   `-- run_hls.tcl
+|-- tut3B/
+|   |-- matrix_mult.h
+|   |-- matrix_mult.cpp
+|   `-- matrix_mult_test.cpp
+|-- tut3C/
+|   |-- matrix_mult.h
+|   |-- matrix_mult.cpp
+|   |-- matrix_mult_test.cpp
+|   `-- run_hls.tcl
+`-- README.md
+```
+
+Generated Vitis HLS project directories are excluded from version control. The repository keeps only the source files and scripts required to reproduce the work.
+
+## Optimization Summary
+
+The lab compares multiple HLS solutions. The most important results observed during synthesis are summarized below.
+
+### Timing
+
+| Solution | Target Clock | Estimated Clock | Result |
+|---|---:|---:|---|
+| Solution 1 | 10 ns | 6.967 ns | Met |
+| Solution 2 | 10 ns | 6.706 ns | Met |
+| Solution 3 | 5 ns | 3.430 ns | Met |
+| Solution 4 | 5 ns | 3.570 ns | Met |
+| Solution 5 | 5 ns | 3.372 ns | Met |
+
+### Latency and Interval
+
+| Solution | Main Directive | Latency | Interval | Relative Result |
+|---|---|---:|---:|---|
+| 1 | Baseline | 81 cycles | 82 cycles | Reference |
+| 2 | Pipeline inner product loop | 131 cycles | 132 cycles | Slower due to flattened loop trip count |
+| 3 | Pipeline column loop | 86 cycles | 87 cycles | Faster wall time with 5 ns clock |
+| 4 | Pipeline + array reshape | 63 cycles | 64 cycles | Improved memory parallelism |
+| 5 | Function-level pipeline | 27 cycles | 13 cycles | Best latency in this experiment |
+
+## What This Demonstrates
+
+- How loop structure affects HLS scheduling.
+- Why an inner-loop pipeline can improve II but still increase total latency.
+- How memory port limitations can prevent the target II from being achieved.
+- How `ARRAY_RESHAPE` can expose additional parallel memory access.
+- How aggressive function-level pipelining/unrolling trades resource usage for latency.
+
+## Running the Lab
+
+### Exercise 3A
+
 ```bash
 cd tut3A
 vitis_hls -f run_hls.tcl
 ```
 
-### Exercise 3B — Dùng Vitis HLS GUI
-```
-File > Open Project > tut3B/matrix_mult_prj
-→ Thêm directives qua tab Directives
-→ Run C Synthesis
+This creates the HLS project, sets `matrix_mult` as the top function, adds the source and testbench, and runs C simulation.
+
+### Exercise 3B
+
+Open Vitis HLS 2022.2 and create multiple solutions from the `tut3B` source files. Apply directives through the GUI:
+
+```text
+PIPELINE
+ARRAY_RESHAPE
 ```
 
-### Exercise 3C — Dùng Tcl Script
+Then compare synthesis reports across solutions.
+
+### Exercise 3C
+
 ```bash
 cd tut3C
 vitis_hls -f run_hls.tcl
 ```
+
+Use the synthesis report to inspect generated RTL interfaces and control protocols.
+
+## Toolchain
+
+| Tool | Version |
+|---|---|
+| Vitis HLS | 2022.2 |
+| Language | C++ with Xilinx arbitrary precision types |
+| Target device | `xc7z020clg484-1` |
+
+## Portfolio Notes
+
+This project is useful as a compact example of FPGA design space exploration with HLS. It shows not only a working accelerator kernel, but also the reasoning process behind directive selection and performance/resource tradeoffs.
